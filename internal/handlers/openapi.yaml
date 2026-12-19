@@ -1,0 +1,1115 @@
+openapi: 3.0.3
+info:
+  title: API de Carros
+  description: |
+    API REST para CRUD de carros com SQLite, autenticação própria com JWT (`Authorization: Bearer`)
+    e controle de acesso por perfil (RBAC: `viewer`, `editor`, `admin`).
+  version: 2.0.0
+
+servers:
+  - url: https://golang-api-09-bearer.onrender.com
+    description: Render
+  - url: http://localhost:8080
+    description: Servidor local
+
+tags:
+  - name: Home
+    description: Página inicial
+  - name: Auth
+    description: Autenticação JWT e sessão atual
+  - name: Carros
+    description: Operações com carros (leitura pública; escrita exige `editor` ou `admin`)
+  - name: Admin
+    description: Operações administrativas (exige perfil `admin`)
+
+paths:
+  /auth/login:
+    post:
+      tags:
+        - Auth
+      summary: Autenticar utilizador e obter JWT
+      description: |
+        Valida `username` e `password` (bcrypt) e retorna um token JWT (`Authorization: Bearer`).
+        Possui rate limiting por IP (5 tentativas por minuto).
+      operationId: login
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LoginRequest"
+            example:
+              username: admin
+              password: adminpassword
+      responses:
+        "200":
+          description: Autenticação bem-sucedida
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                example: no-store
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LoginResponse"
+        "400":
+          description: JSON inválido ou credenciais não informadas
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErroJSON"
+              example:
+                erro: Informe username e password.
+        "401":
+          description: Credenciais inválidas ou utilizador inativo
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErroJSON"
+              example:
+                erro: Credenciais inválidas.
+        "413":
+          $ref: "#/components/responses/PayloadMuitoGrande"
+        "429":
+          $ref: "#/components/responses/MuitasTentativas"
+        "500":
+          $ref: "#/components/responses/ErroInterno"
+
+  /auth/me:
+    get:
+      tags:
+        - Auth
+      summary: Obter dados do utilizador autenticado
+      description: Retorna os dados atualizados no SQLite do utilizador dono do JWT enviado.
+      operationId: getMe
+      security:
+        - BearerAuth: []
+      responses:
+        "200":
+          description: Dados do utilizador autenticado
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/User"
+        "401":
+          $ref: "#/components/responses/NaoAutorizado"
+        "500":
+          $ref: "#/components/responses/ErroInterno"
+
+  /auth/change-password:
+    post:
+      tags:
+        - Auth
+      summary: Alterar a própria senha
+      description: |
+        Permite que qualquer utilizador autenticado (`viewer`, `editor` ou `admin`) altere a própria senha,
+        exigindo confirmação da senha atual (`current_password`).
+      operationId: changeOwnPassword
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ChangePasswordRequest"
+            example:
+              current_password: feature_disabled!
+              new_password: feature_disabled!
+      responses:
+        "200":
+          description: Senha alterada com sucesso
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  mensagem:
+                    type: string
+              example:
+                mensagem: Senha alterada com sucesso.
+        "400":
+          description: Campos ausentes, nova senha igual à atual ou fora dos limites (8 caracteres .. 72 bytes)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErroJSON"
+              example:
+                erro: A nova senha deve ser diferente da senha atual.
+        "401":
+          description: Token inválido/inativo ou senha atual incorreta
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErroJSON"
+              example:
+                erro: Senha atual incorreta.
+        "413":
+          $ref: "#/components/responses/PayloadMuitoGrande"
+        "500":
+          $ref: "#/components/responses/ErroInterno"
+
+  /admin/users:
+    get:
+      tags:
+        - Admin
+      summary: Listar utilizadores
+      description: Lista todos os utilizadores cadastrados (nunca retorna `password_hash`). Requer perfil `admin`.
+      operationId: listUsers
+      security:
+        - BearerAuth: []
+      responses:
+        "200":
+          description: Lista de utilizadores
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/User"
+        "401":
+          $ref: "#/components/responses/NaoAutorizado"
+        "403":
+          $ref: "#/components/responses/AcessoNegado"
+        "500":
+          $ref: "#/components/responses/ErroInterno"
+
+    post:
+      tags:
+        - Admin
+      summary: Criar utilizador
+      description: Cria um novo utilizador com perfil `viewer`, `editor` ou `admin`. Requer perfil `admin`.
+      operationId: createUser
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateUserRequest"
+            example:
+              username: editor01
+              password: SenhaEditor123!
+              role: editor
+      responses:
+        "201":
+          description: Utilizador criado com sucesso
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/User"
+        "400":
+          description: Dados inválidos (username, role ou senha fora das regras)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErroJSON"
+              example:
+                erro: "Role inválido. Use: viewer, editor ou admin."
+        "401":
+          $ref: "#/components/responses/NaoAutorizado"
+        "403":
+          $ref: "#/components/responses/AcessoNegado"
+        "409":
+          description: Já existe um utilizador com o mesmo username
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErroJSON"
+              example:
+                erro: Já existe um utilizador com esse username.
+        "413":
+          $ref: "#/components/responses/PayloadMuitoGrande"
+        "500":
+          $ref: "#/components/responses/ErroInterno"
+
+  /admin/users/{id}/role:
+    patch:
+      tags:
+        - Admin
+      summary: Alterar perfil (role) de um utilizador
+      description: |
+        Altera o perfil (`viewer`, `editor` ou `admin`) com efeito imediato nas próximas requisições.
+        Bloqueia com `409` tentativas de rebaixar o último `admin` ativo.
+      operationId: updateUserRole
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/UserId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateUserRoleRequest"
+            example:
+              role: editor
+      responses:
+        "200":
+          description: Perfil atualizado com sucesso
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/User"
+        "400":
+          description: ID ou role inválido
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErroJSON"
+        "401":
+          $ref: "#/components/responses/NaoAutorizado"
+        "403":
+          $ref: "#/components/responses/AcessoNegado"
+        "404":
+          description: Utilizador não encontrado
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErroJSON"
+              example:
+                erro: Utilizador não encontrado.
+        "409":
+          description: Tentativa de rebaixar o último administrador ativo
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErroJSON"
+              example:
+                erro: Não é permitido rebaixar o último administrador ativo.
+        "413":
+          $ref: "#/components/responses/PayloadMuitoGrande"
+        "500":
+          $ref: "#/components/responses/ErroInterno"
+
+  /admin/users/{id}/status:
+    patch:
+      tags:
+        - Admin
+      summary: Ativar ou desativar um utilizador
+      description: |
+        Desativar um utilizador (`active: false`) revoga imediatamente o acesso de qualquer JWT já emitido para ele.
+        Bloqueia com `409` tentativas de desativar o último `admin` ativo.
+      operationId: updateUserStatus
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/UserId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateUserStatusRequest"
+            example:
+              active: false
+      responses:
+        "200":
+          description: Status atualizado com sucesso
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/User"
+        "400":
+          description: ID inválido ou campo `active` ausente
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErroJSON"
+        "401":
+          $ref: "#/components/responses/NaoAutorizado"
+        "403":
+          $ref: "#/components/responses/AcessoNegado"
+        "404":
+          description: Utilizador não encontrado
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErroJSON"
+              example:
+                erro: Utilizador não encontrado.
+        "409":
+          description: Tentativa de desativar o último administrador ativo
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErroJSON"
+              example:
+                erro: Não é permitido desativar o último administrador ativo.
+        "413":
+          $ref: "#/components/responses/PayloadMuitoGrande"
+        "500":
+          $ref: "#/components/responses/ErroInterno"
+
+  /admin/users/{id}/reset-password:
+    post:
+      tags:
+        - Admin
+      summary: Redefinir senha de um utilizador
+      description: Atualiza a senha (bcrypt custo 12) de um utilizador existente. Requer perfil `admin`.
+      operationId: resetUserPassword
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/UserId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ResetPasswordRequest"
+            example:
+              new_password: feature_disabled!
+      responses:
+        "200":
+          description: Senha redefinida com sucesso
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  mensagem:
+                    type: string
+              example:
+                mensagem: Senha redefinida com sucesso.
+        "400":
+          description: ID inválido ou senha fora dos limites (8 caracteres .. 72 bytes)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErroJSON"
+        "401":
+          $ref: "#/components/responses/NaoAutorizado"
+        "403":
+          $ref: "#/components/responses/AcessoNegado"
+        "404":
+          description: Utilizador não encontrado
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErroJSON"
+              example:
+                erro: Utilizador não encontrado.
+        "413":
+          $ref: "#/components/responses/PayloadMuitoGrande"
+        "500":
+          $ref: "#/components/responses/ErroInterno"
+
+  /reset:
+    post:
+      tags:
+        - Admin
+      summary: Restaurar tabela lista_carros a partir do backup
+      description: |
+        Lê `database_estudo_ii-BKP.db` em modo somente leitura e restaura **apenas**
+        a tabela `lista_carros` dentro de uma transação SQL, mantendo a conexão ativa
+        e preservando todos os registos da tabela `users`. Requer perfil `admin`.
+      operationId: resetBanco
+      security:
+        - BearerAuth: []
+      responses:
+        "200":
+          description: Tabela restaurada com sucesso
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  mensagem:
+                    type: string
+              example:
+                mensagem: Tabela lista_carros restaurada a partir do backup.
+        "401":
+          $ref: "#/components/responses/NaoAutorizado"
+        "403":
+          $ref: "#/components/responses/AcessoNegado"
+        "500":
+          $ref: "#/components/responses/ErroInterno"
+
+  /:
+    get:
+      tags:
+        - Home
+      summary: Página home
+      description: Retorna uma mensagem de texto simples confirmando que a API está ativa.
+      operationId: getHome
+      responses:
+        "200":
+          description: Mensagem da home
+          content:
+            text/plain:
+              schema:
+                type: string
+                example: API de Carros - Página Home
+
+  /carros:
+    get:
+      tags:
+        - Carros
+      summary: Listar carros
+      description: |
+        Lista todos os carros (rota pública).
+        Se o query parameter `marca` for informado, filtra pela marca (comparação case-insensitive).
+      operationId: listarCarros
+      parameters:
+        - name: marca
+          in: query
+          required: false
+          description: Filtra carros pela marca
+          schema:
+            type: string
+          example: Toyota
+      responses:
+        "200":
+          description: Lista de carros
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Carro"
+              examples:
+                listaCompleta:
+                  summary: Lista de carros
+                  value:
+                    - id: 1
+                      marca: Toyota
+                      modelo: Corolla
+                      ano: 2020
+                    - id: 2
+                      marca: Honda
+                      modelo: Civic
+                      ano: 2019
+                listaVazia:
+                  summary: Nenhum carro encontrado
+                  value: []
+        "500":
+          $ref: "#/components/responses/ErroInterno"
+
+    post:
+      tags:
+        - Carros
+      summary: Adicionar carro
+      description: Cria um novo carro na tabela `lista_carros`. Requer perfil `editor` ou `admin`.
+      operationId: adicionarCarro
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CarroCreate"
+            examples:
+              novoCarro:
+                summary: Exemplo de criação
+                value:
+                  marca: Fiat
+                  modelo: Argo
+                  ano: 2022
+      responses:
+        "201":
+          description: Carro criado com sucesso
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Carro"
+              example:
+                id: 3
+                marca: Fiat
+                modelo: Argo
+                ano: 2022
+        "400":
+          description: JSON inválido ou campos obrigatórios ausentes/inválidos
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErroJSON"
+              examples:
+                jsonInvalido:
+                  value:
+                    erro: Formato de JSON inválido
+                camposInvalidos:
+                  value:
+                    erro: Os campos marca, modelo e ano são obrigatórios e válidos.
+        "401":
+          $ref: "#/components/responses/NaoAutorizado"
+        "403":
+          $ref: "#/components/responses/AcessoNegado"
+        "413":
+          $ref: "#/components/responses/PayloadMuitoGrande"
+        "500":
+          $ref: "#/components/responses/ErroInterno"
+
+  /carros/{id}:
+    get:
+      tags:
+        - Carros
+      summary: Buscar carro por ID
+      description: Retorna um carro específico pelo ID (rota pública).
+      operationId: buscarCarro
+      parameters:
+        - $ref: "#/components/parameters/CarroId"
+      responses:
+        "200":
+          description: Carro encontrado
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Carro"
+              example:
+                id: 1
+                marca: Toyota
+                modelo: Corolla
+                ano: 2020
+        "400":
+          $ref: "#/components/responses/IdInvalido"
+        "404":
+          $ref: "#/components/responses/CarroNaoEncontrado"
+        "500":
+          $ref: "#/components/responses/ErroInterno"
+
+    put:
+      tags:
+        - Carros
+      summary: Atualizar carro completo
+      description: |
+        Atualiza todos os campos do carro. Requer perfil `editor` ou `admin`.
+        Os campos `marca`, `modelo` e `ano` são obrigatórios e devem ser válidos.
+      operationId: atualizarCarro
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/CarroId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CarroUpdate"
+            examples:
+              atualizacaoCompleta:
+                summary: Exemplo de PUT
+                value:
+                  marca: Toyota
+                  modelo: Corolla Cross
+                  ano: 2024
+      responses:
+        "200":
+          description: Carro atualizado com sucesso
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Carro"
+              example:
+                id: 1
+                marca: Toyota
+                modelo: Corolla Cross
+                ano: 2024
+        "400":
+          description: JSON inválido ou campos obrigatórios ausentes/inválidos
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErroJSON"
+              examples:
+                jsonInvalido:
+                  value:
+                    erro: Formato de JSON inválido
+                camposInvalidos:
+                  value:
+                    erro: Os campos marca, modelo e ano são obrigatórios e válidos.
+                idInvalido:
+                  value:
+                    erro: ID inválido! Digite um número inteiro.
+        "401":
+          $ref: "#/components/responses/NaoAutorizado"
+        "403":
+          $ref: "#/components/responses/AcessoNegado"
+        "404":
+          $ref: "#/components/responses/CarroNaoEncontrado"
+        "413":
+          $ref: "#/components/responses/PayloadMuitoGrande"
+        "500":
+          $ref: "#/components/responses/ErroInterno"
+
+    patch:
+      tags:
+        - Carros
+      summary: Atualizar carro parcialmente
+      description: |
+        Atualiza apenas os campos enviados no body. Requer perfil `editor` ou `admin`.
+        É necessário enviar ao menos um entre `marca`, `modelo` e `ano`.
+      operationId: atualizarCarroParcial
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/CarroId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CarroPatch"
+            examples:
+              atualizarMarca:
+                summary: Atualizar só a marca
+                value:
+                  marca: Chevrolet
+              atualizarAno:
+                summary: Atualizar só o ano
+                value:
+                  ano: 2021
+              atualizarVarios:
+                summary: Atualizar modelo e ano
+                value:
+                  modelo: Onix
+                  ano: 2023
+      responses:
+        "200":
+          description: Carro atualizado parcialmente com sucesso
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Carro"
+              example:
+                id: 1
+                marca: Chevrolet
+                modelo: Corolla
+                ano: 2020
+        "400":
+          description: JSON inválido, nenhum campo enviado ou campo inválido
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErroJSON"
+              examples:
+                jsonInvalido:
+                  value:
+                    erro: Formato de JSON inválido
+                nenhumCampo:
+                  value:
+                    erro: Envie ao menos um campo (marca, modelo ou ano) para atualizar.
+                marcaVazia:
+                  value:
+                    erro: O campo marca não pode ficar vazio.
+                modeloVazio:
+                  value:
+                    erro: O campo modelo não pode ficar vazio.
+                anoInvalido:
+                  value:
+                    erro: O campo ano deve ser maior que zero.
+                idInvalido:
+                  value:
+                    erro: ID inválido! Digite um número inteiro.
+        "401":
+          $ref: "#/components/responses/NaoAutorizado"
+        "403":
+          $ref: "#/components/responses/AcessoNegado"
+        "404":
+          $ref: "#/components/responses/CarroNaoEncontrado"
+        "413":
+          $ref: "#/components/responses/PayloadMuitoGrande"
+        "500":
+          $ref: "#/components/responses/ErroInterno"
+
+    delete:
+      tags:
+        - Carros
+      summary: Remover carro
+      description: Remove um carro pelo ID e retorna o registro removido. Requer perfil `editor` ou `admin`.
+      operationId: deletarCarro
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/CarroId"
+      responses:
+        "200":
+          description: Carro removido com sucesso
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Carro"
+              example:
+                id: 1
+                marca: Toyota
+                modelo: Corolla
+                ano: 2020
+        "400":
+          $ref: "#/components/responses/IdInvalido"
+        "401":
+          $ref: "#/components/responses/NaoAutorizado"
+        "403":
+          $ref: "#/components/responses/AcessoNegado"
+        "404":
+          $ref: "#/components/responses/CarroNaoEncontrado"
+        "500":
+          $ref: "#/components/responses/ErroInterno"
+
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Informe o `access_token` retornado por `POST /auth/login`.
+
+  parameters:
+    CarroId:
+      name: id
+      in: path
+      required: true
+      description: ID numérico do carro
+      schema:
+        type: integer
+        minimum: 1
+      example: 1
+
+    UserId:
+      name: id
+      in: path
+      required: true
+      description: ID numérico do utilizador
+      schema:
+        type: integer
+        minimum: 1
+      example: 1
+
+  schemas:
+    Carro:
+      type: object
+      required:
+        - id
+        - marca
+        - modelo
+        - ano
+      properties:
+        id:
+          type: integer
+          description: Identificador gerado pelo banco
+          example: 1
+        marca:
+          type: string
+          description: Marca do carro
+          example: Toyota
+        modelo:
+          type: string
+          description: Modelo do carro
+          example: Corolla
+        ano:
+          type: integer
+          description: Ano do carro
+          example: 2020
+
+    CarroCreate:
+      type: object
+      required:
+        - marca
+        - modelo
+        - ano
+      properties:
+        marca:
+          type: string
+          minLength: 1
+          example: Fiat
+        modelo:
+          type: string
+          minLength: 1
+          example: Argo
+        ano:
+          type: integer
+          exclusiveMinimum: 0
+          example: 2022
+      description: |
+        Body para criação. O campo `id` não precisa ser enviado;
+        ele é gerado automaticamente pelo SQLite.
+
+    CarroUpdate:
+      type: object
+      required:
+        - marca
+        - modelo
+        - ano
+      properties:
+        marca:
+          type: string
+          minLength: 1
+          example: Toyota
+        modelo:
+          type: string
+          minLength: 1
+          example: Corolla Cross
+        ano:
+          type: integer
+          exclusiveMinimum: 0
+          example: 2024
+      description: Body completo exigido pelo PUT.
+
+    CarroPatch:
+      type: object
+      properties:
+        marca:
+          type: string
+          minLength: 1
+          example: Chevrolet
+        modelo:
+          type: string
+          minLength: 1
+          example: Onix
+        ano:
+          type: integer
+          exclusiveMinimum: 0
+          example: 2023
+      description: |
+        Body parcial do PATCH.
+        Envie ao menos um dos campos: `marca`, `modelo` ou `ano`.
+      additionalProperties: false
+
+    User:
+      type: object
+      required:
+        - id
+        - username
+        - role
+        - active
+      properties:
+        id:
+          type: integer
+          example: 1
+        username:
+          type: string
+          example: admin
+        role:
+          type: string
+          enum:
+            - viewer
+            - editor
+            - admin
+          example: admin
+        active:
+          type: boolean
+          example: true
+        created_at:
+          type: string
+          example: "2026-01-01T12:00:00Z"
+        updated_at:
+          type: string
+          example: "2026-01-01T12:00:00Z"
+
+    LoginRequest:
+      type: object
+      required:
+        - username
+        - password
+      additionalProperties: false
+      properties:
+        username:
+          type: string
+          example: admin
+        password:
+          type: string
+          format: password
+          example: adminpassword
+
+    LoginResponse:
+      type: object
+      required:
+        - access_token
+        - token_type
+        - expires_in
+        - user
+      properties:
+        access_token:
+          type: string
+          example: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
+        token_type:
+          type: string
+          example: Bearer
+        expires_in:
+          type: integer
+          description: Tempo de validade do token em segundos
+          example: 3600
+        user:
+          $ref: "#/components/schemas/User"
+
+    ChangePasswordRequest:
+      type: object
+      required:
+        - current_password
+        - new_password
+      additionalProperties: false
+      properties:
+        current_password:
+          type: string
+          format: password
+          example: feature_disabled!
+        new_password:
+          type: string
+          format: password
+          minLength: 8
+          maxLength: 72
+          example: feature_disabled!
+
+    CreateUserRequest:
+      type: object
+      required:
+        - username
+        - password
+        - role
+      additionalProperties: false
+      properties:
+        username:
+          type: string
+          minLength: 3
+          maxLength: 64
+          example: editor01
+        password:
+          type: string
+          format: password
+          minLength: 8
+          maxLength: 72
+          example: SenhaEditor123!
+        role:
+          type: string
+          enum:
+            - viewer
+            - editor
+            - admin
+          example: editor
+
+    UpdateUserRoleRequest:
+      type: object
+      required:
+        - role
+      additionalProperties: false
+      properties:
+        role:
+          type: string
+          enum:
+            - viewer
+            - editor
+            - admin
+          example: editor
+
+    UpdateUserStatusRequest:
+      type: object
+      required:
+        - active
+      additionalProperties: false
+      properties:
+        active:
+          type: boolean
+          example: false
+
+    ResetPasswordRequest:
+      type: object
+      required:
+        - new_password
+      additionalProperties: false
+      properties:
+        new_password:
+          type: string
+          format: password
+          minLength: 8
+          maxLength: 72
+          example: feature_disabled!
+
+    ErroJSON:
+      type: object
+      required:
+        - erro
+      properties:
+        erro:
+          type: string
+          description: Mensagem de erro padronizada
+          example: Carro não encontrado!
+
+  responses:
+    IdInvalido:
+      description: ID inválido na URL
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErroJSON"
+          example:
+            erro: ID inválido! Digite um número inteiro.
+
+    CarroNaoEncontrado:
+      description: Carro não encontrado
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErroJSON"
+          example:
+            erro: Carro não encontrado!
+
+    NaoAutorizado:
+      description: Token ausente, inválido, expirado ou utilizador desativado
+      headers:
+        WWW-Authenticate:
+          schema:
+            type: string
+            example: Bearer
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErroJSON"
+          example:
+            erro: Não autorizado. Informe um Bearer token válido.
+
+    AcessoNegado:
+      description: Utilizador autenticado sem permissão (role insuficiente)
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErroJSON"
+          example:
+            erro: Acesso negado. Permissão insuficiente para esta operação.
+
+    MuitasTentativas:
+      description: Limite de tentativas de login excedido para o IP
+      headers:
+        Retry-After:
+          schema:
+            type: string
+            example: "60"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErroJSON"
+          example:
+            erro: Muitas tentativas de login. Aguarde um momento e tente novamente.
+
+    PayloadMuitoGrande:
+      description: Corpo da requisição excede o limite de 1 MB
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErroJSON"
+          example:
+            erro: Corpo da requisição excede o tamanho máximo permitido.
+
+    ErroInterno:
+      description: Erro interno do servidor / banco de dados
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErroJSON"
+          examples:
+            consulta:
+              value:
+                erro: Erro ao consultar o banco de dados.
+            leitura:
+              value:
+                erro: Erro ao ler os dados do carro.
+            salvar:
+              value:
+                erro: Erro ao salvar o carro no banco de dados.
+            atualizar:
+              value:
+                erro: Erro ao atualizar o carro no banco de dados.
+            remover:
+              value:
+                erro: Erro ao remover o carro do banco de dados.

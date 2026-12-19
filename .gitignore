@@ -1,0 +1,5 @@
+draft-temp/
+*-nc/
+*-nc.*
+*.db-wal
+*.db-shm

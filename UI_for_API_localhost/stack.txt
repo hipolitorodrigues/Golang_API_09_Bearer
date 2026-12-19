@@ -1,0 +1,22 @@
+**Estrutura**
+
+UI_para_API_localhost/
+- index.html
+- js/config.js    ← URL base da API local (http://localhost:8080)
+- js/app.js       ← login JWT em memória, lista/CRUD de carros, reset e admin de utilizadores
+- README.md / README_pt.md
+
+**Stack**
+
+- HTML + Tailwind (CDN) + HTMX (CDN)
+- JS vanilla necessário porque a API responde JSON (não HTML) e quando HTMX não for suficiente
+- Mustache só para montar as linhas das tabelas (#tmpl-carros e #tmpl-users)
+
+**Como testar a UI local**
+
+```bash
+cd ESTUDOS_11-REST_API_09-Login_mais_JWT/UI_para_API_localhost
+python -m http.server 5500
+```
+
+Abra o navegador em `http://localhost:5500`.
