@@ -2,9 +2,8 @@
 
 A REST API built with Go and SQLite to query and manage cars, featuring **First-Party Login + JWT (`Authorization: Bearer`) + RBAC** (`viewer`, `editor`, `admin`), immediate revocation via SQLite, interactive OpenAPI/Swagger UI documentation, structured JSON request logging, and explicit-origin CORS.
 
-**Live demo:** [https://golang-api-09-bearer.onrender.com/docs](https://golang-api-09-bearer.onrender.com/docs)
-
-**UI live demo:** [https://hipolitorodrigues.github.io/Golang_API_09_UI_Bearer/](https://hipolitorodrigues.github.io/Golang_API_09_UI_Bearer/)
+- **DOCS live demo:** [https://golang-api-09-bearer.onrender.com/docs](https://golang-api-09-bearer.onrender.com/docs)
+- **UI live demo:** [https://hipolitorodrigues.github.io/Golang_API_09_UI_Bearer/](https://hipolitorodrigues.github.io/Golang_API_09_UI_Bearer/)
 
 See [DOCUMENTACAO_TECNICA_API_09.md](DOCUMENTACAO_TECNICA_API_09.md) for architecture and engineering details.
 
